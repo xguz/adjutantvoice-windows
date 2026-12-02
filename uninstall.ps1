@@ -68,7 +68,11 @@ if (Get-Command wsl -ErrorAction SilentlyContinue) {
     & wsl -e python3 $wslHelper md-remove
 }
 
-foreach ($f in "run_mcp_server.pyw", "stdio_bridge.py", "watchdog.pyw", "watchdog.state.json", "run_tray.pyw") { Remove-Item (Join-Path $AvHome $f) -ErrorAction SilentlyContinue }
+foreach ($f in "run_mcp_server.pyw", "stdio_bridge.py", "watchdog.pyw", "watchdog.state.json", "run_tray.pyw",
+    "autostart.py", "adjutantvoice.ico", "server.started", "tray.started", "tray.quit") { Remove-Item (Join-Path $AvHome $f) -ErrorAction SilentlyContinue }
+foreach ($dir in [Environment]::GetFolderPath("Programs"), [Environment]::GetFolderPath("Desktop")) {
+    Remove-Item (Join-Path $dir "AdjutantVoice Tray.lnk") -ErrorAction SilentlyContinue
+}
 if ($RemoveVenv) {
     Step "Deleting $AvHome\venv and the GPU kernel cache"
     Remove-Item -Recurse -Force (Join-Path $AvHome "venv")

@@ -37,6 +37,9 @@ if __name__ == "__main__":
     os.environ.setdefault("NEO_CACHE_PERSISTENT", "1")
     os.environ.setdefault("SYCL_CACHE_PERSISTENT", "1")
 
+    # Tells the watchdog the server was wanted this session (see autostart.py).
+    (Path.home() / ".adjutantvoice" / "server.started").touch()
+
     from adjutantvoice.mcp import start
 
     start()

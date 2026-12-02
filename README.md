@@ -13,7 +13,8 @@ Built and tested on an Intel Arc 140V laptop (Core Ultra 7 258V, 32 GB, Windows 
 - **Claude Desktop chat:** chat only launches stdio MCP servers, so it gets `stdio_bridge.py`, a small proxy that forwards to the running server. Chat and Code share one server and one model.
 - **Cursor:** registered in `~/.cursor/mcp.json` as an HTTP server (only if Cursor is installed).
 - **Spoken announcements:** a short block in your user-level `CLAUDE.md` asks Claude to say one sentence when it finishes a longer task or needs you.
-- **Tray icon** ("AdjutantVoice Tray" task, started at logon) to pause, mute, skip and set the volume; see [Playback controls](#playback-controls).
+- **Tray icon** ("AdjutantVoice Tray" task, started at logon) to pause, mute, skip, set the volume and free memory; see [Playback controls](#playback-controls).
+- **"AdjutantVoice Tray" shortcuts** in the Start menu and on the desktop, to start the tray icon yourself. If it's already running, the shortcut opens its panel instead of adding a second icon.
 
 ## Playback controls
 
@@ -27,11 +28,12 @@ The tray icon shows the state: blue idle, green speaking, amber paused, grey mut
 | **Pause**, **Resume** | Freezes the current message and holds the queue; nothing is lost |
 | **Skip current** | Stops the message that's playing; the queue carries on |
 | **Clear queue** | Drops the messages waiting to play |
-| **Mute** | Stops the current message, drops the queue, and drops new messages until unmuted (Claude is told they weren't spoken) |
+| **Mute** | Stops the current message, drops the queue, and drops new messages until unmuted (Claude is told they weren't spoken). New messages don't load the model while muted |
+| **Free memory** | Stops the model worker now (about 2 GB) instead of waiting 5 idle minutes. The queue and pause are kept; the next message loads it again (~2 s). Pausing alone doesn't free memory: messages that arrive while paused are still turned into speech |
 | **Volume** | The slider in the left-click panel, or presets (10 / 25 / 50 / 75 / 100 %) in the right-click menu |
 | **Recent messages** | Click one to play it again |
 | **Open control page** | `http://127.0.0.1:8222/control` in your browser: status, buttons, volume slider, history |
-| **Restart server**, **Open log**, **Open config** | Shortcuts |
+| **Restart server** (**Start server** when it's down; also in the panel), **Open log**, **Open config** | Shortcuts |
 
 Volume and mute are remembered across restarts (`~/.adjutantvoice/player_state.json`). Quitting the tray icon from its menu doesn't stop the server, and the watchdog leaves it closed until the next logon or `schtasks /Run /TN "AdjutantVoice Tray"`. If the tray closes any other way, the watchdog brings it back within about 3 minutes.
 
@@ -62,6 +64,7 @@ It's safe to re-run, for example after changing the port or updating the pinned 
 | `-SkipClaudeMd` | Register the MCP server but don't add the announcements block to `CLAUDE.md` |
 | `-SkipDesktop` | Don't register with Claude Desktop chat |
 | `-SkipCursor` | Don't register with Cursor |
+| `-SkipShortcuts` | Don't create the Start menu and desktop shortcuts |
 
 First install downloads PyTorch (~1 GB) and the OmniVoice model (~2 GB).
 
@@ -88,6 +91,9 @@ schtasks /End /TN "AdjutantVoice MCP"; schtasks /Run /TN "AdjutantVoice MCP"
 |---|---|---|
 | `AV_NUM_STEP` | `24` | Decoding steps. 32 = OmniVoice default; 16 is about twice as fast as 32 |
 | `AV_IDLE_UNLOAD_SECONDS` | `300` | Stop the model worker after this long idle; `0` keeps it loaded |
+| `AV_START_SERVER_AT_LOGON` | `true` | Start the server when you sign in. Off: start it from the tray (**Start server**). The watchdog applies the change within 3 minutes and then only restarts a server that was started this session |
+| `AV_START_TRAY_AT_LOGON` | `true` | Same for the tray icon; start it with the shortcut |
+| `AV_START_PAUSED` | `false` | The server starts with playback paused; messages queue until you resume |
 | `AV_DTYPE` | `float16` | `float32` is ~3x slower on Intel XPU with no audible gain |
 | `AV_MCP_PORT` | `8222` | Re-run `install.ps1` after changing it so Claude Code gets the new URL |
 
@@ -97,7 +103,7 @@ Logs in `%USERPROFILE%\.adjutantvoice\`:
 |---|---|
 | `server.log` | Current server run; the previous run is kept as `server.log.1` |
 | `watchdog.log` | Only failed checks, restarts and recoveries; nothing while healthy |
-| `tray.log` | Tray icon (recreated at each start) |
+| `tray.log` | Tray icon (previous part kept as `tray.log.1`) |
 
 ## Troubleshooting
 
@@ -148,7 +154,8 @@ Your `.env`, voice clones and the Hugging Face model cache are kept.
 | `install.ps1` / `uninstall.ps1` | Set up / remove everything above |
 | `run_mcp_server.pyw` | Windowless launcher started by the scheduled task |
 | `watchdog.pyw` | Health check run by the watchdog task |
-| `run_tray.pyw` | Windowless launcher for the tray icon (`av tray`) |
+| `run_tray.pyw` | Windowless launcher for the tray icon (`av tray`), used by its task and shortcuts |
+| `autostart.py` | Applies `AV_START_*_AT_LOGON` to the tasks' logon triggers (run by the installer and the watchdog) |
 | `.env.example` | Default settings |
 | `CLAUDE.snippet.md` | Announcements block added to `~/.claude/CLAUDE.md` |
 | `stdio_bridge.py` | stdio-to-HTTP proxy that Claude Desktop chat launches |

@@ -17,7 +17,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Source = "git+https://github.com/xguz/AdjutantVoice@3b87675cd68d789209a6ba61a63f3272264d365e",
+    [string]$Source = "git+https://github.com/xguz/AdjutantVoice@1c3b071cfa0329c7c0865efa159f1e47d7af7b4f",
     [string]$PythonVersion = "3.11",
     [ValidateSet("xpu", "cuda", "cpu")]
     [string]$Torch = "xpu",
@@ -27,7 +27,8 @@ param(
     [switch]$SkipWsl,
     [switch]$SkipClaudeMd,
     [switch]$SkipDesktop,
-    [switch]$SkipCursor
+    [switch]$SkipCursor,
+    [switch]$SkipShortcuts
 )
 
 $ErrorActionPreference = "Stop"
@@ -125,7 +126,7 @@ if (-not (Test-Path $EnvFile)) {
 } else {
     Step "Keeping existing $EnvFile"
 }
-foreach ($f in "run_mcp_server.pyw", "stdio_bridge.py", "watchdog.pyw", "run_tray.pyw") { Copy-Item (Join-Path $Here $f) (Join-Path $AvHome $f) -Force }
+foreach ($f in "run_mcp_server.pyw", "stdio_bridge.py", "watchdog.pyw", "run_tray.pyw", "autostart.py") { Copy-Item (Join-Path $Here $f) (Join-Path $AvHome $f) -Force }
 
 $port = 8222
 $portLine = Select-String -Path $EnvFile -Pattern '^\s*AV_MCP_PORT\s*=\s*(\d+)' | Select-Object -Last 1
@@ -193,6 +194,25 @@ $traySettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Ze
 Register-ScheduledTask -TaskName $TrayTaskName -Action $trayAction -Trigger $trigger -Settings $traySettings -Principal $principal `
     -Description "AdjutantVoice tray icon (log: ~/.adjutantvoice/tray.log)" | Out-Null
 Start-ScheduledTask -TaskName $TrayTaskName
+
+Step "Applying start-at-logon settings (AV_START_SERVER_AT_LOGON, AV_START_TRAY_AT_LOGON)"
+Invoke-Checked $Py @((Join-Path $AvHome "autostart.py"), "sync")
+
+if (-not $SkipShortcuts) {
+    Step "Creating 'AdjutantVoice Tray' shortcuts in the Start menu and on the desktop"
+    $ico = Join-Path $AvHome "adjutantvoice.ico"
+    Invoke-Checked $Py @("-c", "import sys; from adjutantvoice.tray import icon_image; icon_image('idle', 256).save(sys.argv[1], sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])", $ico)
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($dir in [Environment]::GetFolderPath("Programs"), [Environment]::GetFolderPath("Desktop")) {
+        $lnk = $shell.CreateShortcut((Join-Path $dir "AdjutantVoice Tray.lnk"))
+        $lnk.TargetPath = $PyW
+        $lnk.Arguments = "`"$(Join-Path $AvHome 'run_tray.pyw')`""
+        $lnk.WorkingDirectory = $AvHome
+        $lnk.IconLocation = "$ico,0"
+        $lnk.Description = "AdjutantVoice tray icon: pause, mute, volume, free memory"
+        $lnk.Save()
+    }
+}
 
 # --- Claude Code: Windows ------------------------------------------------------
 $helper = Join-Path $Here "client_config.py"

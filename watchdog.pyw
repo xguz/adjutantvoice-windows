@@ -3,7 +3,12 @@
 Run every few minutes by the "AdjutantVoice Watchdog" scheduled task. Restarts the
 server when it stops answering on its port -- including when the process is still
 running but no longer accepting connections, which the server task can't detect.
-Also restarts the tray icon if it died, unless it was quit from its own menu.
+Also restarts the tray icon if it died, unless it was quit from its own menu, and
+applies the start-at-logon settings (see autostart.py).
+
+With AV_START_SERVER_AT_LOGON / AV_START_TRAY_AT_LOGON off, a server or tray that
+isn't running is only brought back if it was started earlier in this sign-in
+session, so the watchdog doesn't start what you chose not to start.
 Log: ~/.adjutantvoice/watchdog.log
 """
 import json
@@ -16,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 
 import psutil
+
+from autostart import SERVER_STARTED, TRAY_STARTED, load_settings, started_this_session, sync
 
 AV_HOME = Path.home() / ".adjutantvoice"
 LOG = AV_HOME / "watchdog.log"
@@ -111,6 +118,8 @@ def check_tray(settings):
     """Bring the tray icon back if it died, unless the user quit it from its menu."""
     if settings.tray_quit_marker.exists() or script_running("run_tray.pyw"):
         return
+    if not (settings.start_tray_at_logon or started_this_session(TRAY_STARTED)):
+        return  # not started this session, and not meant to start by itself
     result = subprocess.run(["schtasks", "/Run", "/TN", TRAY_TASK], capture_output=True, text=True,
                             creationflags=NO_WINDOW)
     if result.returncode == 0:
@@ -120,12 +129,16 @@ def check_tray(settings):
 
 
 def main():
-    from adjutantvoice.config import settings  # cheap: doesn't import torch
+    settings = load_settings()  # cheap: doesn't import torch
 
     try:
         check_server(settings)
     finally:
-        check_tray(settings)
+        try:
+            check_tray(settings)
+        finally:
+            for change in sync(settings):
+                log(change)
 
 
 def check_server(settings):
@@ -139,6 +152,10 @@ def check_server(settings):
         return
 
     procs = server_processes()
+    if not procs and not (settings.start_server_at_logon or started_this_session(SERVER_STARTED)):
+        if failures:
+            save_failures(0)
+        return  # off on purpose: not started this session, and not meant to start by itself
     youngest = min((time.time() - p.create_time() for p in procs), default=None)
     if youngest is not None and youngest < STARTUP_GRACE_SECONDS:
         log(f"server started {youngest:.0f}s ago and isn't answering yet; waiting")
